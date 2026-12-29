@@ -4,6 +4,29 @@ document.addEventListener('click', e => {
   if (msg && !window.confirm(msg)) e.preventDefault();
 });
 
+const menuButton = document.querySelector('.menu-toggle');
+const siteLinks = document.querySelector('.site-links');
+if (menuButton && siteLinks) {
+  const closeMenu = () => {
+    siteLinks.classList.remove('is-open');
+    menuButton.setAttribute('aria-expanded', 'false');
+  };
+  menuButton.addEventListener('click', () => {
+    const open = menuButton.getAttribute('aria-expanded') !== 'true';
+    menuButton.setAttribute('aria-expanded', String(open));
+    siteLinks.classList.toggle('is-open', open);
+  });
+  siteLinks.addEventListener('click', e => {
+    if (e.target.closest('a')) closeMenu();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && menuButton.getAttribute('aria-expanded') === 'true') {
+      closeMenu();
+      menuButton.focus();
+    }
+  });
+}
+
 // Formatting buttons above each message box
 document.querySelectorAll('textarea[name="body"]').forEach(box => {
   const bar = document.createElement('div');
