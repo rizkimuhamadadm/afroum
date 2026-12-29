@@ -1,0 +1,28 @@
+const bcrypt=require('bcryptjs');
+const {q,one,run}=require('../db');
+const {h,form,page,text}=require('../lib');
+const mail=require('../mail');
+const {limit,start}=require('./auth');
+const signedIn=(req,res,next)=>req.user?next():res.redirect('/login');
+const hidden=t=>`<input type="hidden" name="token" value="${h(t)}">`;
+const say=(req,res,title,msg)=>page(req,res,title,`<h1>${title}</h1><p>${msg}</p>`);
+module.exports=app=>{
+app.use(['/reset','/verify'],(req,res,next)=>{res.set('Referrer-Policy','no-referrer');next();});
+app.get('/forgot',(req,res)=>page(req,res,'Forgot password',`<h1>Forgot password</h1>${form(req,'/forgot','<input type="email" name="email" placeholder="Your email" required> <button>Send reset link</button>')}`));
+app.post('/forgot',limit,(req,res)=>{const e=mail.clean(req.body.email);
+ if(e)for(const u of q('SELECT id FROM users WHERE email=? LIMIT 3',e))mail.send(u.id,e,'reset');
+ say(req,res,'Check your email','If an account uses that address, a reset link is on its way.');});
+app.get('/reset',(req,res)=>mail.find(req.query.token,'reset')?page(req,res,'New password',`<h1>Choose a new password</h1>${form(req,'/reset',`${hidden(req.query.token)}<input type="password" name="pw" placeholder="New password (8+ characters)" required> <button>Save password</button>`)}`):say(req,res,'Link expired','Ask for a new reset link.'));
+app.post('/reset',limit,(req,res)=>{const t=mail.find(req.body.token,'reset'),pw=String(req.body.pw||'');
+ if(!t||pw.length<8||pw.length>72)return res.status(400).send('The link expired, or the password is not 8-72 characters.');
+ run('UPDATE users SET hash=?,verified=1 WHERE id=?',bcrypt.hashSync(pw,12),t.user_id);
+ for(const x of ['sessions','email_tokens'])run(`DELETE FROM ${x} WHERE user_id=?`,t.user_id);
+ res.redirect('/login');});
+app.get('/verify',(req,res)=>mail.find(req.query.token,'verify')?page(req,res,'Verify email',`<h1>Verify your email</h1>${form(req,'/verify',hidden(req.query.token)+'<button>Verify email</button>')}`):say(req,res,'Link expired','Log in and ask for a new one from Settings.'));
+app.post('/verify',(req,res)=>{const t=mail.find(req.body.token,'verify');if(!t)return res.status(400).send('That link expired.');
+ run('UPDATE users SET verified=1 WHERE id=?',t.user_id);run('DELETE FROM email_tokens WHERE hash=?',t.hash);say(req,res,'Email verified','You are all set.');});
+app.get('/email',signedIn,(req,res)=>page(req,res,'Email',`<h1>Email address</h1><p>${req.user.email?h(req.user.email)+(req.user.verified?' (verified)':' (not verified)'):'No email yet.'}</p>${form(req,'/email','<input type="email" name="email" placeholder="Email" required> <input type="password" name="password" placeholder="Password" required> <button>Save and send link</button>')}`));
+app.post('/email',signedIn,limit,(req,res)=>{const e=mail.clean(req.body.email);
+ if(!e||!bcrypt.compareSync(String(req.body.password||''),req.user.hash))return res.status(400).send('Check the address and your password.');
+ run('UPDATE users SET email=?,verified=0 WHERE id=?',e,req.user.id);run('DELETE FROM email_tokens WHERE user_id=?',req.user.id);mail.send(req.user.id,e,'verify');res.redirect('/email');});
+};

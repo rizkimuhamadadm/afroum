@@ -1,0 +1,14 @@
+const {one,run}=require('./db');
+const {sha,rand}=require('./lib');
+const base=process.env.BASE_URL||'http://localhost:'+(process.env.PORT||3000);
+const smtp=process.env.SMTP_HOST&&require('nodemailer').createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT||587),secure:process.env.SMTP_PORT==='465',auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}});
+const clean=v=>{v=String(v||'').trim().toLowerCase();return v.length<=254&&/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v)?v:null;};
+const send=(userId,email,kind)=>{const token=rand(),reset=kind==='reset';
+ run('DELETE FROM email_tokens WHERE user_id=? AND kind=?',userId,kind);
+ run('INSERT INTO email_tokens VALUES(?,?,?,?)',sha(token),userId,kind,Date.now()+(reset?36e5:864e5));
+ const link=`${base}/${kind}?token=${token}`;
+ if(smtp)smtp.sendMail({from:process.env.MAIL_FROM,to:email,subject:reset?'Reset your password':'Verify your email',text:`Open this link: ${link}\nIf you did not ask for this, ignore this email.`}).catch(e=>console.error('Mail failed:',e.message));
+ else if(process.env.NODE_ENV!=='production')console.log(`${kind} link: ${link}`);
+ else console.error('SMTP is not configured; email not sent.');};
+const find=(token,kind)=>one('SELECT * FROM email_tokens WHERE hash=? AND kind=? AND expires>?',sha(String(token||'')),kind,Date.now());
+module.exports={clean,send,find};
